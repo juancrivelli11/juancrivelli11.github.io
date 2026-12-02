@@ -4513,19 +4513,28 @@ function avToYahooShape(av){
   };
 }
 
+// fetch con timeout — evita colgarse indefinidamente
+async function fetchWithTimeout(url, timeoutMs=8000, options={}){
+  const ctrl = new AbortController();
+  const tid = setTimeout(()=>ctrl.abort(), timeoutMs);
+  try{
+    const r = await fetch(url, {...options, signal: ctrl.signal});
+    clearTimeout(tid);
+    return r;
+  } catch(e){ clearTimeout(tid); throw e; }
+}
+
 async function fetchFundamentalsAV(symbol){
-  // Alpha Vantage solo soporta tickers US (sin sufijo .BA). Si llega con .BA lo quito.
   const s = symbol.replace(/\.BA$/i,'');
-  // Sin proxy: AV tiene CORS abierto.
   const url = `https://www.alphavantage.co/query?function=OVERVIEW&symbol=${encodeURIComponent(s)}&apikey=${AV}`;
   try{
-    const r = await fetch(url);
+    const r = await fetchWithTimeout(url, 7000);
     if(!r.ok) return null;
     const d = await r.json();
-    if(d?.Note || d?.Information){ console.warn('Alpha Vantage rate limit/info:', d.Note||d.Information); return null; }
+    if(d?.Note || d?.Information){ console.warn('AV rate limit:', d.Note||d.Information); return null; }
     if(!d?.Symbol) return null;
     return avToYahooShape(d);
-  } catch(e){ console.warn('AV error:', e); return null; }
+  } catch(e){ console.warn('AV error:', e?.name); return null; }
 }
 
 async function fetchFundamentalsYahoo(symbol){
@@ -4534,12 +4543,12 @@ async function fetchFundamentalsYahoo(symbol){
   const proxies = yahooProxies();
   for(const proxy of proxies){
     try{
-      const r = await fetch(proxy(url));
+      const r = await fetchWithTimeout(proxy(url), 7000);
       if(!r.ok) continue;
       const d = await r.json();
       const result = d?.quoteSummary?.result?.[0];
       if(result) { result._source='Yahoo'; return result; }
-    } catch(e){ /* prueba siguiente proxy */ }
+    } catch(e){ console.warn('Yahoo proxy error:', e?.name); }
   }
   return null;
 }
@@ -4588,10 +4597,13 @@ async function fetchFundamentals(symbol, type){
     const baseTicker = symbol.replace(/-USD$/i,'');
     return await fetchFundamentalsCrypto(baseTicker);
   }
-  // Acción/CEDEAR/Bono → Alpha Vantage primario, Yahoo fallback
-  const av = await fetchFundamentalsAV(symbol);
-  if(av) return av;
-  return await fetchFundamentalsYahoo(symbol);
+  // AV y Yahoo en paralelo — el primero que responde gana; timeout global 12s
+  const globalTimeout = new Promise(res => setTimeout(()=>res(null), 12000));
+  const race = Promise.any([
+    fetchFundamentalsAV(symbol).then(r => r || Promise.reject('no data')),
+    fetchFundamentalsYahoo(symbol).then(r => r || Promise.reject('no data')),
+  ]).catch(()=>null);
+  return await Promise.race([race, globalTimeout]);
 }
 
 // Históricos — Yahoo chart 1Y (precio diario)
