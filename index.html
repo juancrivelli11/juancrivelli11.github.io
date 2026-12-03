@@ -4513,6 +4513,81 @@ function avToYahooShape(av){
   };
 }
 
+// ── Fundamentales vía FMP (Financial Modeling Prep) ──
+// FMP tiene CORS abierto — no necesita proxy. Funciona siempre que el usuario
+// haya configurado su API key. Plan gratuito: 250 req/día, suficiente.
+async function fetchFundamentalsFMP(symbol){
+  const key = localStorage.getItem('pf6_fmp')||'';
+  if(!key) return null;
+  const s = symbol.replace(/\.BA$/i,''); // FMP no soporta sufijo .BA
+  try{
+    // FMP devuelve perfil + ratios + cotización en llamadas separadas — las hacemos en paralelo
+    const [profileRes, ratiosRes, quoteRes] = await Promise.all([
+      fetchWithTimeout(`https://financialmodelingprep.com/api/v3/profile/${encodeURIComponent(s)}?apikey=${key}`, 8000),
+      fetchWithTimeout(`https://financialmodelingprep.com/api/v3/ratios-ttm/${encodeURIComponent(s)}?apikey=${key}`, 8000),
+      fetchWithTimeout(`https://financialmodelingprep.com/api/v3/quote/${encodeURIComponent(s)}?apikey=${key}`, 8000),
+    ]);
+    if(!profileRes.ok && !quoteRes.ok) return null;
+    const profiles = profileRes.ok ? await profileRes.json() : [];
+    const ratiosList = ratiosRes.ok ? await ratiosRes.json() : [];
+    const quotes    = quoteRes.ok  ? await quoteRes.json()  : [];
+    const pr = profiles?.[0] || {};
+    const rt = ratiosList?.[0] || {};
+    const qt = quotes?.[0] || {};
+    if(!pr.symbol && !qt.symbol) return null;
+    const r = v => v != null && !isNaN(v) ? {raw: parseFloat(v)} : {raw: null};
+    return {
+      price: {
+        longName:           {raw: pr.companyName || qt.name || s},
+        shortName:          {raw: s},
+        exchangeName:       {raw: pr.exchangeShortName || qt.exchange || ''},
+        currency:           {raw: pr.currency || 'USD'},
+        regularMarketPrice: {raw: qt.price || pr.price || null},
+        marketCap:          {raw: qt.marketCap || pr.mktCap || null},
+      },
+      summaryDetail: {
+        trailingPE:       r(rt.peRatioTTM || qt.pe),
+        forwardPE:        {raw: null},
+        dividendYield:    r(rt.dividendYieldTTM),
+        fiftyTwoWeekHigh: r(qt.yearHigh),
+        fiftyTwoWeekLow:  r(qt.yearLow),
+        beta:             r(pr.beta),
+        averageVolume:    r(qt.avgVolume),
+      },
+      defaultKeyStatistics: {
+        trailingEps:         r(rt.epsTTM || qt.eps),
+        forwardEps:          {raw: null},
+        priceToBook:         r(rt.priceToBookRatioTTM),
+        enterpriseValue:     {raw: null},
+        enterpriseToRevenue: r(rt.evToSalesTTM),
+        enterpriseToEbitda:  r(rt.enterpriseValueOverEBITDATTM),
+      },
+      financialData: {
+        grossMargins:     r(rt.grossProfitMarginTTM),
+        operatingMargins: r(rt.operatingProfitMarginTTM),
+        profitMargins:    r(rt.netProfitMarginTTM),
+        returnOnEquity:   r(rt.returnOnEquityTTM),
+        returnOnAssets:   r(rt.returnOnAssetsTTM),
+        earningsGrowth:   {raw: null},
+        revenueGrowth:    {raw: null},
+        totalCash:        {raw: null},
+        totalDebt:        {raw: null},
+        debtToEquity:     r(rt.debtEquityRatioTTM),
+        currentRatio:     r(rt.currentRatioTTM),
+        freeCashflow:     {raw: null},
+      },
+      assetProfile: {
+        sector:              {raw: pr.sector || ''},
+        industry:            {raw: pr.industry || ''},
+        longBusinessSummary: {raw: pr.description || ''},
+        website:             {raw: pr.website || ''},
+      },
+      calendarEvents: {},
+      _source: 'Financial Modeling Prep',
+    };
+  } catch(e){ console.warn('FMP fundamentals error:', e?.name); return null; }
+}
+
 // fetch con timeout — evita colgarse indefinidamente
 async function fetchWithTimeout(url, timeoutMs=8000, options={}){
   const ctrl = new AbortController();
@@ -4597,7 +4672,10 @@ async function fetchFundamentals(symbol, type){
     const baseTicker = symbol.replace(/-USD$/i,'');
     return await fetchFundamentalsCrypto(baseTicker);
   }
-  // AV y Yahoo en paralelo — el primero que responde gana; timeout global 12s
+  // 1º FMP (CORS abierto, si el usuario configuró key)
+  const fmpResult = await fetchFundamentalsFMP(symbol);
+  if(fmpResult) return fmpResult;
+  // 2º AV y Yahoo en paralelo — timeout global 12s
   const globalTimeout = new Promise(res => setTimeout(()=>res(null), 12000));
   const race = Promise.any([
     fetchFundamentalsAV(symbol).then(r => r || Promise.reject('no data')),
