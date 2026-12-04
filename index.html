@@ -998,16 +998,7 @@ body.dark #auth-welcome h2{color:#90caf9}
   </div>
 </div>
 </div>
-<!-- FUNDAMENTALS OVERLAY -->
-<div class="overlay" id="overlay-fund">
-<div class="modal" style="max-width:780px;max-height:90vh;overflow-y:auto">
-  <div class="modal-hdr">
-    <h2 id="fundTitle">Fundamentales</h2>
-    <button class="modal-x" onclick="closeOverlay('fund')">×</button>
-  </div>
-  <div id="fundBody" style="font-size:13px">Cargando...</div>
-</div>
-</div>
+<!-- FUNDAMENTALS OVERLAY REMOVED — tickers now open Yahoo Finance directly -->
 <!-- EDIT ORDER OVERLAY -->
 <div class="overlay" id="overlay-edit">
 <div class="modal" style="max-width:420px">
@@ -3070,7 +3061,7 @@ function renderTable(pf, containerId, totVal, totPnL, brokerCtx){
     cell.appendChild(makeLogo(a.ticker,a.type,26));
     const info=document.createElement('div');info.className='ainfo';
     const _safeType = (a.type||'').replace(/'/g,"\\'");
-    info.innerHTML=`<div class="tkr" style="cursor:pointer;text-decoration:underline;text-decoration-style:dotted;text-decoration-color:var(--muted);text-underline-offset:3px" title="Ver fundamentales" onclick="openFundamentals('${a.ticker}','${_safeType}')">${a.ticker}${countryBadgeTag(a.ticker,a.type)}</div>${typWithCountry(a.ticker,a.type)}`;
+    info.innerHTML=`<div class="tkr" style="cursor:pointer;text-decoration:underline;text-decoration-color:var(--blue);text-underline-offset:3px" title="Ver en Yahoo Finance ↗" onclick="openFundamentals('${a.ticker}','${_safeType}')">${a.ticker}${countryBadgeTag(a.ticker,a.type)}</div>${typWithCountry(a.ticker,a.type)}`;
     if(a.brkList?.length){
       const bd=document.createElement('div');bd.className='brks';
       a.brkList.forEach(b=>{const s=document.createElement('span');s.className='brk-tag';s.textContent=b;bd.appendChild(s);});
@@ -3325,7 +3316,7 @@ function renderWatchlist(){
       const upDis = posInGroup === 0 ? 'disabled style="opacity:0.25;cursor:default"' : '';
       const downDis = posInGroup === group.length-1 ? 'disabled style="opacity:0.25;cursor:default"' : '';
       return `<tr style="border-bottom:1px solid var(--blueL)">
-        <td style="padding:6px 8px;font-weight:600;color:var(--blue);cursor:pointer" onclick="openFundamentals('${w.ticker}','${typeLabel}')">${w.ticker}</td>
+        <td style="padding:6px 8px;font-weight:600;color:var(--blue);cursor:pointer" title="Ver en Yahoo Finance ↗" onclick="openFundamentals('${w.ticker}','${typeLabel}')">${w.ticker}</td>
         <td style="padding:6px 8px;font-size:11px;color:var(--muted)">${typeLabel}</td>
         <td style="padding:6px 8px;text-align:right;font-family:monospace;font-weight:600">${px != null ? '$'+n2(px,2) : '—'}</td>
         <td style="padding:6px 8px;text-align:right;font-family:monospace">${fmtRet(ret.d1)}</td>
@@ -3598,7 +3589,7 @@ function renderDividends(){
     byAssetTbody.innerHTML = '<tr><td colspan="6" style="padding:20px;text-align:center;color:var(--muted)">Sin dividendos registrados todavía. Apretá "↻ Buscar dividendos ahora" arriba para escanear.</td></tr>';
   } else {
     byAssetTbody.innerHTML = byAssetArr.map(r => `<tr style="border-bottom:1px solid var(--blueL)">
-      <td style="padding:6px 8px;font-weight:600;color:var(--blue);cursor:pointer" onclick="openFundamentals('${r.ticker}','')">${r.ticker}</td>
+      <td style="padding:6px 8px;font-weight:600;color:var(--blue);cursor:pointer" title="Ver en Yahoo Finance ↗" onclick="openFundamentals('${r.ticker}','')">${r.ticker}</td>
       <td style="padding:6px 8px;text-align:right;font-family:monospace">${r.count}</td>
       <td style="padding:6px 8px;text-align:right;font-family:monospace">${$u(r.gross)}</td>
       <td class="dn" style="padding:6px 8px;text-align:right;font-family:monospace">-${$u(r.tax)}</td>
@@ -3624,7 +3615,7 @@ function renderDividends(){
       const netARS   = o.dividendCurrency === 'ARS' ? o.dividendNetUSD   * (o.cclAtOrder||c) : null;
       return `<tr style="border-bottom:1px solid var(--blueL)">
         <td style="padding:6px 8px;font-family:monospace">${o.date||'—'}</td>
-        <td style="padding:6px 8px;font-weight:600;color:var(--blue);cursor:pointer" onclick="openFundamentals('${o.dividendTicker||o.ticker}','${o.dividendAssetType||''}')">${o.dividendTicker||o.ticker}</td>
+        <td style="padding:6px 8px;font-weight:600;color:var(--blue);cursor:pointer" title="Ver en Yahoo Finance ↗" onclick="openFundamentals('${o.dividendTicker||o.ticker}','${o.dividendAssetType||''}')">${o.dividendTicker||o.ticker}</td>
         <td style="padding:6px 8px;font-size:11px">${o.broker||'—'}</td>
         <td style="padding:6px 8px;text-align:right;font-family:monospace">${fmtQty(o.dividendQtyHeld||0,o.dividendAssetType||'')}</td>
         <td style="padding:6px 8px;text-align:right;font-family:monospace">$${n2(o.dividendPerShare||0,4)}</td>
@@ -3733,7 +3724,7 @@ async function scanUpcomingDividends(){
   } else {
     tbody.innerHTML = upcoming.map(u => `<tr style="border-bottom:1px solid var(--blueL)">
       <td style="padding:6px 8px;font-family:monospace;font-weight:600">${u.date}</td>
-      <td style="padding:6px 8px;font-weight:600;color:var(--blue);cursor:pointer" onclick="openFundamentals('${u.ticker}','${u.type}')">${u.ticker}</td>
+      <td style="padding:6px 8px;font-weight:600;color:var(--blue);cursor:pointer" title="Ver en Yahoo Finance ↗" onclick="openFundamentals('${u.ticker}','${u.type}')">${u.ticker}</td>
       <td style="padding:6px 8px;font-size:11px">${u.broker}</td>
       <td style="padding:6px 8px;text-align:right;font-family:monospace">${fmtQty(u.qty,u.type)}</td>
       <td style="padding:6px 8px;text-align:right;font-family:monospace">$${n2(u.perShare,4)}</td>
@@ -4834,292 +4825,9 @@ function _semaforo(val, thresholds, invert=false){
 }
 
 function openFundamentals(ticker, type){
-  _fundTab = 'resumen';
-  el('fundTitle').textContent = `📊 ${ticker} — Fundamentales`;
-  el('fundBody').innerHTML = '<div style="text-align:center;padding:40px;color:var(--muted)">⏳ Cargando datos…</div>';
-  openOverlay('fund');
   const symbol = yahooSymbolFor(ticker, type);
-
-  // Buscar el activo en el portfolio para mostrar PPC
-  const pf = getPortfolio();
-  const myAsset = pf.find(a => a.ticker.toUpperCase() === ticker.toUpperCase());
-  const myAvgPrice = myAsset ? myAsset.avgPrice : null;
-  const myAvgPriceOrig = myAsset ? (myAsset.avgPriceOrig || null) : null;
-
-  // Cache de sesión: si ya fetcheamos este símbolo, usamos el resultado
-  const doRender = (r) => {
-    if(!r){
-      el('fundBody').innerHTML = `
-        <div style="padding:24px;text-align:center">
-          <div style="font-size:32px;margin-bottom:12px">😕</div>
-          <div style="font-size:14px;font-weight:600;margin-bottom:8px;color:var(--fg)">No se encontraron datos para <strong>${symbol}</strong></div>
-          <div style="font-size:12px;color:var(--muted);line-height:1.6;max-width:360px;margin:0 auto">
-            Posibles causas:<br>
-            • <b>Alpha Vantage</b>: límite de 25 consultas/día (plan gratuito)<br>
-            • <b>Yahoo Finance</b>: bloqueado por CORS vía proxy<br>
-            • Ticker sin cobertura (acciones argentinas locales, ONs)<br><br>
-            Intentá de nuevo en unos minutos o al día siguiente.
-          </div>
-        </div>`;
-      return;
-    }
-
-    const p   = r.price || {};
-    const sd  = r.summaryDetail || {};
-    const ks  = r.defaultKeyStatistics || {};
-    const fd  = r.financialData || {};
-    const ap  = r.assetProfile || {};
-    const ce  = r.calendarEvents || {};
-
-    if(!yv(p.regularMarketPrice)){
-      const localPx = prices[ticker];
-      if(localPx > 0) p.regularMarketPrice = {raw: localPx};
-    }
-
-    const longName = yv(p.longName) || yv(p.shortName) || ticker;
-    const exch     = yv(p.exchangeName) || '';
-    const curr     = yv(p.currency) || 'USD';
-    const sector   = yv(ap.sector) || '';
-    const industry = yv(ap.industry) || '';
-    const summary  = yv(ap.longBusinessSummary) || '';
-    const website  = yv(ap.website) || '';
-
-    let earnDate = '';
-    const earnRaw = ce.earnings?.earningsDate;
-    if(Array.isArray(earnRaw) && earnRaw.length){
-      const ts = yv(earnRaw[0]);
-      if(ts) earnDate = new Date(ts*1000).toISOString().slice(0,10);
-    }
-
-    const px       = yv(p.regularMarketPrice);
-    const w52high  = yv(sd.fiftyTwoWeekHigh);
-    const w52low   = yv(sd.fiftyTwoWeekLow);
-    const per      = yv(sd.trailingPE);
-    const margenOp = yv(fd.operatingMargins);
-    const roe      = yv(fd.returnOnEquity);
-    const debtEq   = yv(fd.debtToEquity);
-    const fcf      = yv(fd.freeCashflow);
-    const divYield = yv(sd.dividendYield);
-
-    // Posición % respecto al rango 52w
-    const w52pct = (px && w52high && w52low && w52high>w52low)
-      ? Math.round((px-w52low)/(w52high-w52low)*100) : null;
-
-    // Distancia desde mi PPC
-    let myPnlStr = '';
-    if(myAvgPrice && px){
-      const pnlPct = (px - myAvgPrice) / myAvgPrice * 100;
-      const cls = pnlPct >= 0 ? 'up' : 'dn';
-      myPnlStr = `<span class="${cls}" style="font-weight:700;font-size:13px">${pnlPct>=0?'+':''}${n2(pnlPct,1)}% desde mi PPC ($${n2(myAvgPrice,2)})</span>`;
-    }
-
-    const rows = (label, value, sem='') => `<tr>
-      <td style="padding:6px 10px;color:var(--muted);font-size:12px">${sem} ${label}</td>
-      <td style="padding:6px 10px;font-weight:600;text-align:right;font-family:monospace;font-size:12px">${value}</td>
-    </tr>`;
-
-    // Tabs HTML
-    const tabBtn = (id, label, active) => `<button id="fundTab_${id}" onclick="switchFundTab('${id}')"
-      style="padding:6px 16px;border-radius:20px;cursor:pointer;font-size:12px;font-weight:${active?'700':'600'};
-        border:${active?'none':'1px solid var(--border)'};
-        background:${active?'var(--blue)':'transparent'};
-        color:${active?'#fff':'var(--muted)'}">${label}</button>`;
-
-    el('fundBody').innerHTML = `
-      <!-- Header -->
-      <div style="margin-bottom:14px">
-        <div style="font-weight:700;font-size:16px">${longName}</div>
-        <div style="color:var(--muted);font-size:11px;margin-top:2px">${symbol}${exch?' · '+exch:''}${curr?' · '+curr:''}${sector?' · '+sector:''}${industry?' · '+industry:''}</div>
-        ${myPnlStr ? `<div style="margin-top:6px">${myPnlStr}</div>` : ''}
-      </div>
-
-      <!-- Tabs -->
-      <div style="display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap">
-        ${tabBtn('resumen','📋 Resumen',true)}
-        ${tabBtn('graficos','📈 Gráficos',false)}
-        ${tabBtn('empresa','🏢 Empresa',false)}
-      </div>
-
-      <!-- PANE: Resumen -->
-      <div id="fundPane_resumen" style="display:block">
-        <!-- Precio + 52w bar -->
-        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px">
-          <div style="flex:1;min-width:140px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 14px">
-            <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px">Precio actual</div>
-            <div style="font-size:22px;font-weight:800;font-family:monospace">${px ? '$'+n2(px,2) : '—'}</div>
-            ${divYield ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">Dividendo: ${fmtPct(divYield)}</div>` : ''}
-          </div>
-          ${w52pct!==null ? `<div style="flex:2;min-width:200px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 14px">
-            <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px">Rango 52 semanas</div>
-            <div style="display:flex;align-items:center;gap:8px">
-              <span style="font-size:11px;font-family:monospace;color:var(--muted)">$${n2(w52low,2)}</span>
-              <div style="flex:1;height:6px;background:var(--blueL);border-radius:3px;position:relative">
-                <div style="position:absolute;left:${w52pct}%;top:-4px;width:14px;height:14px;border-radius:50%;background:var(--blue);transform:translateX(-50%);border:2px solid var(--bg)"></div>
-              </div>
-              <span style="font-size:11px;font-family:monospace;color:var(--muted)">$${n2(w52high,2)}</span>
-            </div>
-            <div style="text-align:center;font-size:10px;color:var(--muted);margin-top:4px">${w52pct}% del rango</div>
-          </div>` : ''}
-          <div style="flex:1;min-width:140px;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 14px">
-            <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:4px">Market Cap</div>
-            <div style="font-size:18px;font-weight:700;font-family:monospace">${fmtBig(yv(p.marketCap))}</div>
-            ${earnDate ? `<div style="font-size:11px;color:var(--muted);margin-top:2px">Próx. earnings: ${earnDate}</div>` : ''}
-          </div>
-        </div>
-
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
-          <div>
-            <h3 style="font-size:11px;color:var(--blue);text-transform:uppercase;letter-spacing:0.5px;margin:0 0 4px">Valuación</h3>
-            <table style="width:100%;border-collapse:collapse">
-              ${rows('PER trailing',   fmtNum(per,2),         _semaforo(per,[5,15],false))}
-              ${rows('PER forward',    fmtNum(yv(sd.forwardPE),2))}
-              ${rows('Price / Book',   fmtNum(yv(ks.priceToBook),2))}
-              ${rows('EV / Revenue',   fmtNum(yv(ks.enterpriseToRevenue),2))}
-              ${rows('EV / EBITDA',    fmtNum(yv(ks.enterpriseToEbitda),2))}
-              ${rows('Beta',           fmtNum(yv(sd.beta),2))}
-            </table>
-            <h3 style="font-size:11px;color:var(--blue);text-transform:uppercase;letter-spacing:0.5px;margin:12px 0 4px">Earnings</h3>
-            <table style="width:100%;border-collapse:collapse">
-              ${rows('EPS trailing',   fmtNum(yv(ks.trailingEps),2))}
-              ${rows('EPS forward',    fmtNum(yv(ks.forwardEps),2))}
-              ${rows('Crec. ganancias',fmtPct(yv(fd.earningsGrowth)),  _semaforo(yv(fd.earningsGrowth),[0.1,0]))}
-              ${rows('Crec. ventas',   fmtPct(yv(fd.revenueGrowth)),   _semaforo(yv(fd.revenueGrowth),[0.1,0]))}
-            </table>
-          </div>
-          <div>
-            <h3 style="font-size:11px;color:var(--blue);text-transform:uppercase;letter-spacing:0.5px;margin:0 0 4px">Rentabilidad</h3>
-            <table style="width:100%;border-collapse:collapse">
-              ${rows('Margen bruto',   fmtPct(yv(fd.grossMargins)),    _semaforo(yv(fd.grossMargins),[0.4,0.2]))}
-              ${rows('Margen operativo',fmtPct(margenOp),              _semaforo(margenOp,[0.15,0.05]))}
-              ${rows('Margen neto',    fmtPct(yv(fd.profitMargins)),   _semaforo(yv(fd.profitMargins),[0.1,0.03]))}
-              ${rows('ROE',            fmtPct(roe),                    _semaforo(roe,[0.15,0.08]))}
-              ${rows('ROA',            fmtPct(yv(fd.returnOnAssets)),  _semaforo(yv(fd.returnOnAssets),[0.08,0.03]))}
-            </table>
-            <h3 style="font-size:11px;color:var(--blue);text-transform:uppercase;letter-spacing:0.5px;margin:12px 0 4px">Salud financiera</h3>
-            <table style="width:100%;border-collapse:collapse">
-              ${rows('Deuda / Equity', fmtNum(debtEq,2),               _semaforo(debtEq,[1,2],true))}
-              ${rows('Current Ratio',  fmtNum(yv(fd.currentRatio),2),  _semaforo(yv(fd.currentRatio),[2,1]))}
-              ${rows('Free Cash Flow', fmtBig(fcf),                    fcf>0?'<span style="color:#00c47a">●</span>':fcf<0?'<span style="color:#ef5350">●</span>':'⬜')}
-              ${rows('Caja total',     fmtBig(yv(fd.totalCash)))}
-              ${rows('Deuda total',    fmtBig(yv(fd.totalDebt)))}
-            </table>
-          </div>
-        </div>
-        <div style="margin-top:10px;text-align:right;font-size:10px;color:var(--muted)">Fuente: ${r._source||'Yahoo Finance'} · ${symbol}</div>
-      </div>
-
-      <!-- PANE: Gráficos -->
-      <div id="fundPane_graficos" style="display:none">
-        <h3 style="font-size:11px;color:var(--blue);text-transform:uppercase;letter-spacing:0.5px;margin:0 0 8px">📈 Precio últimos 12 meses</h3>
-        <div id="fundPriceWrap" style="background:var(--card);border-radius:8px;padding:10px">
-          <canvas id="fundPriceCanvas" width="700" height="180"></canvas>
-          <div id="fundPriceMsg" style="color:var(--muted);font-size:11px;text-align:center;padding:20px">Cargando precio histórico…</div>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px">
-          <div>
-            <h3 style="font-size:11px;color:var(--blue);text-transform:uppercase;letter-spacing:0.5px;margin:0 0 6px">📊 EPS — últimos 8 trim.</h3>
-            <div id="fundEpsWrap" style="background:var(--card);border-radius:8px;padding:8px">
-              <div style="color:var(--muted);font-size:11px;text-align:center;padding:14px" id="fundEpsMsg">Cargando…</div>
-            </div>
-          </div>
-          <div>
-            <h3 style="font-size:11px;color:var(--blue);text-transform:uppercase;letter-spacing:0.5px;margin:0 0 6px">💰 Revenue + márgenes — 4 años</h3>
-            <div id="fundIncomeWrap" style="background:var(--card);border-radius:8px;padding:8px">
-              <div style="color:var(--muted);font-size:11px;text-align:center;padding:14px" id="fundIncomeMsg">Cargando…</div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- PANE: Empresa -->
-      <div id="fundPane_empresa" style="display:none">
-        ${summary ? `<div style="padding:14px;background:var(--card);border-radius:10px;font-size:13px;line-height:1.6;color:var(--fg)">
-          ${summary.length > 1200 ? summary.slice(0,1200)+'…' : summary}
-          ${website ? `<div style="margin-top:10px"><a href="${website}" target="_blank" rel="noreferrer" style="color:var(--blue);font-size:12px">🔗 ${website}</a></div>` : ''}
-        </div>` : '<div style="color:var(--muted);padding:20px;text-align:center">Sin descripción disponible.</div>'}
-      </div>
-    `;
-
-    // ── Fetch de gráficos (lazy: solo cuando se abre tab Gráficos) ──
-    const isCrypto = /Cripto/i.test(type||'');
-    let _chartsLoaded = false;
-    window._fundRenderCharts = () => {
-      if(_chartsLoaded) return;
-      _chartsLoaded = true;
-      fetchPriceHistory1Y(symbol).then(history => {
-        if(history && history.length){
-          const msg = el('fundPriceMsg');
-          if(msg) msg.style.display='none';
-          renderFundPriceChart(history);
-        } else {
-          const msg = el('fundPriceMsg');
-          if(msg) msg.textContent='No se pudo obtener precio histórico.';
-        }
-      });
-      if(isCrypto){
-        const em = el('fundEpsMsg'), im = el('fundIncomeMsg');
-        if(em) em.textContent='No aplica para cripto.';
-        if(im) im.textContent='No aplica para cripto.';
-      } else {
-        fetchEarningsAV(symbol).then(qe => {
-          const wrap = el('fundEpsWrap');
-          if(!wrap) return;
-          if(!qe || !qe.length){ el('fundEpsMsg').textContent='Sin datos (rate limit AV o ticker no soportado).'; return; }
-          const last8 = qe.slice(0,8);
-          wrap.innerHTML = `<table style="width:100%;font-size:11px;border-collapse:collapse">
-            <thead><tr style="border-bottom:1px solid var(--blueL);text-align:left;color:var(--muted)">
-              <th style="padding:4px 6px">Trim.</th><th style="padding:4px 6px;text-align:right">EPS</th>
-              <th style="padding:4px 6px;text-align:right">Esperado</th><th style="padding:4px 6px;text-align:right">Sorpresa</th>
-            </tr></thead>
-            <tbody>${last8.map(q=>{
-              const eps=parseFloat(q.reportedEPS), est=parseFloat(q.estimatedEPS), sp=parseFloat(q.surprisePercentage);
-              const cls=sp>=0?'up':'dn';
-              return `<tr style="border-bottom:1px solid var(--blueL)">
-                <td style="padding:4px 6px;font-family:monospace">${q.fiscalDateEnding||''}</td>
-                <td style="padding:4px 6px;text-align:right;font-family:monospace">${isNaN(eps)?'—':'$'+n2(eps,2)}</td>
-                <td style="padding:4px 6px;text-align:right;font-family:monospace;color:var(--muted)">${isNaN(est)?'—':'$'+n2(est,2)}</td>
-                <td class="${cls}" style="padding:4px 6px;text-align:right;font-family:monospace">${isNaN(sp)?'—':((sp>=0?'+':'')+n2(sp,1)+'%')}</td>
-              </tr>`;
-            }).join('')}</tbody></table>`;
-        });
-        fetchIncomeAV(symbol).then(annual => {
-          const wrap = el('fundIncomeWrap');
-          if(!wrap) return;
-          if(!annual || !annual.length){ el('fundIncomeMsg').textContent='Sin datos (rate limit AV o ticker no soportado).'; return; }
-          const last4 = annual.slice(0,4).reverse();
-          wrap.innerHTML = `<table style="width:100%;font-size:11px;border-collapse:collapse">
-            <thead><tr style="border-bottom:1px solid var(--blueL);text-align:left;color:var(--muted)">
-              <th style="padding:4px 6px">Año</th><th style="padding:4px 6px;text-align:right">Revenue</th>
-              <th style="padding:4px 6px;text-align:right">M. bruto</th><th style="padding:4px 6px;text-align:right">M. operativo</th><th style="padding:4px 6px;text-align:right">M. neto</th>
-            </tr></thead>
-            <tbody>${last4.map((y,i)=>{
-              const rev=parseFloat(y.totalRevenue), gross=parseFloat(y.grossProfit),
-                opInc=parseFloat(y.operatingIncome), netInc=parseFloat(y.netIncome);
-              const mg=(rev>0&&!isNaN(gross))?gross/rev:null, mo=(rev>0&&!isNaN(opInc))?opInc/rev:null, mn=(rev>0&&!isNaN(netInc))?netInc/rev:null;
-              const prev=last4[i-1], prevRev=prev?parseFloat(prev.totalRevenue):null;
-              const arrow=(cur,p)=>{ if(!prev||cur==null||p==null||isNaN(p)||p===0) return ''; const d=(cur-p)/Math.abs(p); return d>0.01?' <span class="up" style="font-size:9px">▲</span>':d<-0.01?' <span class="dn" style="font-size:9px">▼</span>':''; };
-              const fm=m=>m==null?'—':n2(m*100,1)+'%';
-              return `<tr style="border-bottom:1px solid var(--blueL)">
-                <td style="padding:4px 6px;font-family:monospace">${(y.fiscalDateEnding||'').slice(0,4)}</td>
-                <td style="padding:4px 6px;text-align:right;font-family:monospace">${fmtBig(rev)}${arrow(rev,prevRev)}</td>
-                <td style="padding:4px 6px;text-align:right;font-family:monospace">${fm(mg)}</td>
-                <td style="padding:4px 6px;text-align:right;font-family:monospace">${fm(mo)}</td>
-                <td style="padding:4px 6px;text-align:right;font-family:monospace">${fm(mn)}</td>
-              </tr>`;
-            }).join('')}</tbody></table>`;
-        });
-      }
-    };
-  };
-
-  if(_fundCache.has(symbol)){
-    doRender(_fundCache.get(symbol));
-  } else {
-    fetchFundamentals(symbol, type).then(r => {
-      _fundCache.set(symbol, r);
-      doRender(r);
-    });
-  }
+  const url = `https://finance.yahoo.com/quote/${encodeURIComponent(symbol)}/`;
+  window.open(url, '_blank', 'noopener');
 }
 // ═══════════════════════════════════════════════════════════════════════════
 // PIE MODAL (Composición expandida con filtros)
