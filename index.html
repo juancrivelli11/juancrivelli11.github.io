@@ -110,6 +110,10 @@ body.dark canvas{filter:brightness(0.9)}
 .sc-usd{border-left:3px solid var(--blue)}
 .sc-ars{border-left:3px solid var(--gold)}
 .sc-global{border-left:3px solid var(--green)}
+.fixed-row{display:flex;align-items:center;gap:6px;margin-top:3px}
+.fixed-row span{font-size:11px;color:var(--muted);width:34px}
+.fixed-row input{flex:1;min-width:0;width:90px;padding:3px 6px;font-size:12px;font-family:monospace;border:1px solid var(--border);border-radius:5px;background:var(--card);color:var(--txt)}
+.fixed-head b{flex:1;min-width:0;width:90px;font-size:9px;color:var(--muted);font-weight:700;letter-spacing:.5px}
 .fx-box{display:flex;gap:10px;flex-wrap:wrap;margin-top:4px}
 .fx-item label{font-size:9px;color:var(--muted);text-transform:uppercase;display:block}
 .fx-item .val{font-size:13px;color:var(--gold)}
@@ -400,6 +404,17 @@ body.dark #auth-welcome h2{color:#90caf9}
     <label>🌐 Global (USD)</label>
     <div class="val" id="sValGlobal" style="color:var(--green)">$0,00</div>
     <div class="sub" id="sPnlGlobal">P&L: —</div>
+  </div>
+  <div class="sc sc-fixed" id="fixedCard" style="min-width:250px;border-left:3px solid #8e6bd8">
+    <label>🏦 Bonos y FCI <span style="font-weight:400;letter-spacing:0;text-transform:none">(monto total)</span></label>
+    <div class="fixed-row fixed-head"><span></span><b>🇦🇷 Pesos</b><b>💵 Dólares</b></div>
+    <div class="fixed-row"><span>Bonos</span>
+      <input type="number" inputmode="decimal" step="any" min="0" id="fxBonosArs" placeholder="$ 0" onchange="setFixed('bonos','ars',this.value)">
+      <input type="number" inputmode="decimal" step="any" min="0" id="fxBonosUsd" placeholder="US$ 0" onchange="setFixed('bonos','usd',this.value)"></div>
+    <div class="fixed-row"><span>FCI</span>
+      <input type="number" inputmode="decimal" step="any" min="0" id="fxFciArs" placeholder="$ 0" onchange="setFixed('fci','ars',this.value)">
+      <input type="number" inputmode="decimal" step="any" min="0" id="fxFciUsd" placeholder="US$ 0" onchange="setFixed('fci','usd',this.value)"></div>
+    <div class="sub" id="fixedTotal">Total: —</div>
   </div>
   <div class="sc">
     <label>Tipo de cambio</label>
@@ -1175,6 +1190,42 @@ function setBrokerCurrency(name, cur){
   // Re-render la vista actual
   if(_currentBrokerView === name) showBrokerDetail(name);
   else render();
+}
+// ── BONOS Y FCI: montos totales cargados a mano (sin órdenes) ──────────────
+// Se guardan dentro de brokerCurrencyPrefs.__fixed para que viajen con la
+// sincronización a la nube y con cada portfolio, sin tocar el esquema.
+function getFixed(){
+  const f = brokerCurrencyPrefs.__fixed || {};
+  const num = v => Math.max(0, parseFloat(v)||0);
+  // Cada instrumento tiene su monto en pesos y su monto en dólares, SEPARADOS.
+  // (Compatibilidad: el formato anterior era {amt, cur} con una sola moneda.)
+  const norm = x => {
+    if(x && ('ars' in x || 'usd' in x)) return {ars:num(x.ars), usd:num(x.usd)};
+    if(x && 'amt' in x) return x.cur==='USD' ? {ars:0, usd:num(x.amt)} : {ars:num(x.amt), usd:0};
+    return {ars:0, usd:0};
+  };
+  return {bonos: norm(f.bonos), fci: norm(f.fci)};
+}
+function fixedSums(){
+  const f=getFixed();
+  return {ars: f.bonos.ars+f.fci.ars, usd: f.bonos.usd+f.fci.usd};
+}
+// Sólo para el Global de arriba: los pesos se pasan a USD al CCL, los dólares quedan como están.
+function fixedTotalUSD(){ const t=fixedSums(); return t.usd + t.ars/(ccl()||1); }
+function setFixed(kind, cur, val){
+  const f = getFixed();
+  f[kind][cur==='usd'?'usd':'ars'] = Math.max(0, parseFloat(val)||0);
+  brokerCurrencyPrefs.__fixed = f;
+  save(); render();
+}
+function renderFixedCard(){
+  const f = getFixed();
+  const set = (id,v)=>{ const e=document.getElementById(id); if(e && document.activeElement!==e) e.value=v||''; };
+  set('fxBonosArs', f.bonos.ars); set('fxBonosUsd', f.bonos.usd);
+  set('fxFciArs',   f.fci.ars);   set('fxFciUsd',   f.fci.usd);
+  const t=fixedSums(), box=document.getElementById('fixedTotal');
+  if(!box) return;
+  box.textContent = (t.ars+t.usd)>0 ? `Total: ${$a(t.ars)} + ${$u(t.usd)}` : 'Cargá el monto total que tenés';
 }
 function isARSBroker(name){ return getBrokerCurrency(name) === 'ARS'; }
 const BROKER_LOGOS = {
@@ -2933,6 +2984,7 @@ function render(){
   const pnlARS=totARS_usd-costARS_usd;
   const totGlobal=totUSD_usd+totARS_usd+cashUSD+cashARSusd;
   const pnlGlobal=pnlUSD+pnlARS;
+  const fixedUSD=fixedTotalUSD(); // bonos + FCI cargados a mano (sólo en el Global de arriba)
   // Summary
   el('sValUSD').textContent=$u(totUSD_usd);
   el('sPnlUSD').textContent=`P&L: ${pnlUSD>=0?'+':''}${$u(pnlUSD)}`;
@@ -2940,7 +2992,8 @@ function render(){
   el('sValARS').textContent=$a(totARS_usd*c);
   el('sPnlARS').textContent=`P&L: ${pnlARS>=0?'+':''}${$a(pnlARS*c)}`;
   el('sPnlARS').style.color=pnlARS>=0?'var(--green)':'var(--red)';
-  el('sValGlobal').textContent=$u(totGlobal);
+  el('sValGlobal').textContent=$u(totGlobal+fixedUSD);
+  renderFixedCard();
   el('sPnlGlobal').textContent=`P&L: ${pnlGlobal>=0?'+':''}${$u(pnlGlobal)}`;
   el('sPnlGlobal').style.color=pnlGlobal>=0?'var(--green)':'var(--red)';
   el('sBlue').textContent=mkt.dblue?`$${n2(mkt.dblue.price,0)}`:'$—';
