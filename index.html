@@ -535,12 +535,12 @@ body.dark #auth-welcome h2{color:#90caf9}
       </div>
       <div class="chart-box" style="margin-top:12px">
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:6px">
-          <h3 style="margin:0">📊 Aportes de capital vs Valoración</h3>
+          <h3 style="margin:0">📊 Costo invertido vs Valoración</h3>
           <span style="font-size:11px;color:var(--muted)">Mismo rango temporal de arriba</span>
         </div>
-        <p style="font-size:11px;color:var(--muted);margin:0 0 8px 0">Azul = capital neto aportado (depósitos − retiros). Verde encima = ganancia por valoración del mercado. La suma de ambas áreas = valor total de tu portfolio.</p>
+        <p style="font-size:11px;color:var(--muted);margin:0 0 8px 0">Azul = lo que costaron tus activos (PPC) más tu liquidez. Verde encima = ganancia por valoración del mercado (rojo si perdés). La suma de ambas áreas = valor total de tu portfolio.</p>
         <div id="noStackChart" style="text-align:center;padding:24px;color:var(--muted);font-size:12px">
-          Cargá tus aportes de capital (Compras de USD/ARS/USDT) para ver esta gráfica.
+          Se arma sola con tus órdenes: necesita al menos 2 snapshots (se guardan al actualizar precios).
         </div>
         <canvas id="stackChart" style="display:none" height="180"></canvas>
       </div>
@@ -722,7 +722,7 @@ body.dark #auth-welcome h2{color:#90caf9}
 <div class="overlay" id="overlay-liq">
 <div class="modal" style="max-width:340px">
   <div class="modal-hdr">
-    <h2>💰 Cargar liquidez</h2>
+    <h2>💰 Liquidez</h2>
     <button class="modal-x" onclick="closeLiqModal()">×</button>
   </div>
   <div class="field"><label>Broker</label>
@@ -736,14 +736,16 @@ body.dark #auth-welcome h2{color:#90caf9}
       <option value="USDC">USDC</option>
     </select>
   </div>
-  <div class="field"><label>Monto</label>
-    <input id="liqMonto" type="number" inputmode="decimal" placeholder="1000.00" min="0" step="any">
-  </div>
   <div class="field"><label>Movimiento</label>
-    <div style="display:flex;gap:8px">
-      <button id="liqBtnIn"  class="btn btn-green" style="flex:1;font-size:14px;padding:10px" onclick="setLiqDir('Compra')">↓ Ingreso</button>
-      <button id="liqBtnOut" class="btn btn-ghost" style="flex:1;font-size:14px;padding:10px" onclick="setLiqDir('Venta')">↑ Egreso</button>
+    <div style="display:flex;gap:6px">
+      <button id="liqBtnSet" class="btn btn-blue"  style="flex:1.4;font-size:13px;padding:10px" onclick="setLiqDir('Fijar')">🎯 Fijar saldo</button>
+      <button id="liqBtnIn"  class="btn btn-ghost" style="flex:1;font-size:13px;padding:10px" onclick="setLiqDir('Compra')">↓ Ingreso</button>
+      <button id="liqBtnOut" class="btn btn-ghost" style="flex:1;font-size:13px;padding:10px" onclick="setLiqDir('Venta')">↑ Egreso</button>
     </div>
+  </div>
+  <div class="field"><label id="liqMontoLbl">Saldo actual</label>
+    <input id="liqMonto" type="number" inputmode="decimal" placeholder="1000.00" step="any">
+    <div id="liqHint" style="font-size:11px;color:var(--muted);margin-top:4px"></div>
   </div>
   <div class="field"><label>Fecha</label>
     <input id="liqDate" type="date">
@@ -1390,6 +1392,19 @@ let prices    = safeParse('pf6_prices', {});
     localStorage.setItem(MIGRATION_KEY, 'done');
     console.log('Migración v3: cache reseteado, CEDEARs vuelven a .BA');
   } catch(e){ console.warn('Migration failed:', e); }
+})();
+// Migración v4: los precios pasaron a guardarse por clase (ticker|AR / ticker|US).
+// El caché viejo (una clave por ticker + flag _ars) no es compatible: se descarta
+// una vez para que el próximo refresh lo reconstruya limpio.
+(function migratePricesByClass(){
+  const K = 'pf6_migration_prices_v4';
+  if(localStorage.getItem(K)) return;
+  try{
+    prices = {};
+    localStorage.removeItem('pf6_prices');
+    localStorage.removeItem('pf6_lastFetch');
+    localStorage.setItem(K, 'done');
+  }catch(e){}
 })();
 let mkt       = {};
 let currency  = 'USD';
@@ -2563,16 +2578,40 @@ async function clearAllAutoDividends(){
   if(typeof renderDividends === 'function') renderDividends();
   return removed;
 }
+// ═══════════════════════════════════════════════════════════════════════════
+// PRECIOS POR CLASE DE ACTIVO
+// El precio de mercado se guarda SEPARADO por clase: 'AR' (listado local .BA:
+// CEDEAR / acción argentina / bono) y 'US' (acción USA, ETF, cripto). Antes había
+// una sola clave por ticker más un flag "es ARS", y la carga USA pisaba el precio
+// sin tocar el flag: un precio en dólares terminaba leído como pesos (y al revés).
+// Ahora la moneda sale de la clase (o de la moneda que informa la fuente), nunca
+// de un flag que se puede quedar desactualizado.
+// ═══════════════════════════════════════════════════════════════════════════
+function priceClass(type){ return isARS(type) ? 'AR' : 'US'; }
+function priceKey(ticker, type){ return `${ticker}|${priceClass(type)}`; }
+function setPx(ticker, type, price, prev, ccy){
+  const k = priceKey(ticker, type);
+  prices[k] = price;
+  prices[k+'_prev'] = prev;
+  if(priceClass(type)==='AR') prices[k+'_ccy'] = (ccy==='USD') ? 'USD' : 'ARS';
+}
+// → {raw, prev, ars}: precio crudo, cierre previo y si el crudo está en pesos.
+function getPx(ticker, type){
+  if(isCash(ticker)){
+    const t=(ticker||'').toUpperCase();
+    return {raw:1, prev:1, ars:(t==='ARS'||t==='PESOS')};
+  }
+  const k = priceKey(ticker, type);
+  const ars = priceClass(type)==='AR' && prices[k+'_ccy']!=='USD';
+  return {raw: prices[k]||0, prev: prices[k+'_prev']||0, ars};
+}
 function enrich(pf){
   const c=ccl();
   return pf.map(a=>{
-    const isPxARS = prices[a.ticker+'_ars']===true;
-    // Coherencia precio↔tipo: si el precio cacheado no corresponde a la clase
-    // del activo (ej: quedó el precio de la acción USA pero ahora es CEDEAR),
-    // se descarta — mejor sin precio que con un valor inflado por el ratio.
-    const pxMismatch = !isCash(a.ticker) && a.type !== 'Cripto' && (isARS(a.type) !== isPxARS);
-    const rawPx   = pxMismatch ? 0 : (prices[a.ticker]||0);
-    const rawPrev = pxMismatch ? 0 : (prices[a.ticker+'_prev']||0);
+    const _px = getPx(a.ticker, a.type);
+    const isPxARS = _px.ars;
+    const rawPx   = _px.raw;
+    const rawPrev = _px.prev;
     const price   = rawPx>0?(isPxARS?rawPx/c:rawPx):0;
     const prev    = rawPrev>0?(isPxARS?rawPrev/c:rawPrev):0;
     const priceARS= isPxARS?rawPx:price*c;
@@ -2674,7 +2713,7 @@ async function fetchArgPrice(ticker){
             price: meta.regularMarketPrice,
             prev: prev,
             chgPct: prev ? (meta.regularMarketPrice - prev) / prev * 100 : 0,
-            currency: 'ARS'
+            currency: (meta.currency||'').toUpperCase()==='USD' ? 'USD' : 'ARS' // moneda que informa la fuente
           };
         }
       }catch(e){}
@@ -2755,7 +2794,7 @@ async function doRefresh(force=false){
       const d=await r.json();
       cryptos.forEach(a=>{
         const id=CG_IDS[a.ticker?.toUpperCase()]||a.ticker?.toLowerCase();
-        if(d[id]){prices[a.ticker]=d[id].usd;prices[a.ticker+'_prev']=d[id].usd/(1+(d[id].usd_24h_change||0)/100);}
+        if(d[id]){ setPx(a.ticker, a.type, d[id].usd, d[id].usd/(1+(d[id].usd_24h_change||0)/100), 'USD'); }
       });
     }catch(e){}
   }
@@ -2782,9 +2821,7 @@ async function doRefresh(force=false){
         try{
           const data = await fetchArgPrice(a.ticker);
           if(data?.price > 0){
-            prices[a.ticker] = data.price;
-            prices[a.ticker+'_prev'] = data.prev;
-            prices[a.ticker+'_ars'] = true;
+            setPx(a.ticker, a.type, data.price, data.prev, data.currency);
           }
         }catch(e){}
         doneArg++;
@@ -2816,8 +2853,7 @@ async function doRefresh(force=false){
         try{
           const data = await fetchUSPrice(a.ticker);
           if(data?.price > 0){
-            prices[a.ticker] = data.price;
-            prices[a.ticker+'_prev'] = data.prev;
+            setPx(a.ticker, a.type, data.price, data.prev, 'USD');
           }
         }catch(e){}
         done++;
@@ -2855,15 +2891,13 @@ async function doRefresh(force=false){
   const today=new Date().toISOString().slice(0,10);
   const c=ccl();
   const total=getPortfolio().reduce((s,a)=>{
-    const isPxARS=prices[a.ticker+'_ars']===true;
-    if(!isCash(a.ticker) && a.type!=='Cripto' && (isARS(a.type)!==isPxARS)) return s; // precio incoherente con el tipo: no sumar
-    const px=prices[a.ticker]||0;
-    return s+a.qty*(isPxARS?px/c:px);
+    const _px=getPx(a.ticker, a.type);
+    return s+a.qty*(_px.ars?_px.raw/c:_px.raw);
   },0);
   snapshots=[...snapshots.filter(s=>s.date!==today),{date:today,usd:total}].slice(-365);
   localSave();
   if(currentUser) await supaSnap(today,total);
-  const got=pf.filter(a=>prices[a.ticker]>0).length;
+  const got=pf.filter(a=>getPx(a.ticker,a.type).raw>0).length;
   localStorage.setItem('pf6_lastFetch', Date.now().toString());
   localStorage.setItem('pf6_prices', JSON.stringify(prices));
   setStatus(`${got}/${pf.length} precios · Blue $${n2(mkt.dblue?.price||0,0)} · MEP $${n2(mkt.dmep?.price||0,0)} · CCL $${n2(mkt.dccl?.price||0,0)}`,false);
@@ -3885,7 +3919,7 @@ function showBrokerDetail(name){
   const curBroker = getBrokerCurrency(name);
   const altCur = curBroker === 'ARS' ? 'USD' : 'ARS';
   const toggleBtn = `<button class="btn btn-ghost" style="margin-left:12px;padding:4px 10px;font-size:11px;vertical-align:middle" title="Cambiar moneda de visualización" onclick="setBrokerCurrency('${name.replace(/'/g,"\\'")}','${altCur}')">💱 Ver en ${altCur}</button><span style="font-size:11px;color:var(--muted);margin-left:6px;vertical-align:middle">(mostrando en ${curBroker})</span>`;
-  const rebalanceBtn = `<button class="btn btn-ghost" style="margin-left:8px;padding:4px 10px;font-size:11px;vertical-align:middle;color:var(--gold)" title="Recalcula los contra-asientos de liquidez desde las órdenes reales (resuelve inconsistencias)" onclick="rebuildLiquidityForBroker('${name.replace(/'/g,"\\'")}')">🔧 Rebalancear liquidez</button>`;
+  const rebalanceBtn = '';
   el('brokerDetailTitle').innerHTML=(bLogo?`<img src="${bLogo}" style="width:16px;height:16px;border-radius:3px;vertical-align:middle;margin-right:5px" onerror="this.style.display='none'">`:'')+name.toUpperCase()+toggleBtn+rebalanceBtn;
   const pf=enrich(getPortfolio(name));
   const c=ccl();
@@ -3893,63 +3927,20 @@ function showBrokerDetail(name){
   const totVal=pf.reduce((s,a)=>s+(a.hasPx?a.value:a.cost),0);
   const totCost=pf.reduce((s,a)=>s+a.cost,0);
   const totPnL=pf.reduce((s,a)=>s+(a.pnl||0),0);
-  // === ROE VERDADERO: basado en capital neto aportado al broker ===
-  // Capital aportado neto = Compras de cash (depósitos reales) - Ventas/Gastos de cash (retiros)
-  // EXCLUYE: dividendos (son ganancia, no aporte) y movimientos auto-generados
-  // (resultado de operaciones internas, no son aportes nuevos).
-  let netCapitalUSD = 0;
-  let netCapitalARS = 0;
-  orders.forEach(o => {
-    if((o.broker||'').toLowerCase().trim() !== (name||'').toLowerCase().trim()) return;
-    if(!isCash(o.ticker)) return;
-    if(o.dividend || o.auto) return;
-    // Filtrar también órdenes con notas auto-generadas (datos legacy pre-flag)
-    if((o.notes||'').startsWith('Auto:')) return;
-    // Determinamos el "valor nativo" de la orden según el TICKER, no el campo currency
-    // que en datos viejos podía estar mal seteado.
-    const tup = (o.ticker||'').toUpperCase();
-    const isArsTicker = (tup === 'ARS' || tup === 'PESOS');
-    const cclOrd = o.cclAtOrder || c;
-    let usdAmt, arsAmt;
-    if(isArsTicker){
-      // Compra de ARS: qty es directamente la cantidad de pesos
-      arsAmt = (o.qty || 0);
-      usdAmt = arsAmt / cclOrd;
-    } else {
-      // Cash USD/USDT/USDC/DAI/BUSD: qty es cantidad en dólares (1:1)
-      usdAmt = (o.qty || 0);
-      arsAmt = usdAmt * cclOrd;
-    }
-    if(o.action === 'Compra'){
-      netCapitalUSD += usdAmt;
-      netCapitalARS += arsAmt;
-    } else {
-      netCapitalUSD -= usdAmt;
-      netCapitalARS -= arsAmt;
-    }
-  });
-  // Valor actual del broker en su moneda nativa.
-  // Para cash usamos qty directo (no a.value que puede estar mal por bugs viejos).
-  const valueUSDForROE = pf.reduce((s,a) => {
-    const tup = (a.ticker||'').toUpperCase();
-    if(tup === 'ARS' || tup === 'PESOS') return s + a.qty / c; // ARS a USD
-    if(isCash(a.ticker)) return s + a.qty; // USD/USDT 1:1
-    return s + (a.hasPx ? a.value : a.cost);
-  }, 0);
-  const valueARSForROE = pf.reduce((s,a) => {
-    const tup = (a.ticker||'').toUpperCase();
-    if(tup === 'ARS' || tup === 'PESOS') return s + a.qty; // ya en ARS
-    if(isCash(a.ticker)) return s + a.qty * c; // USD/USDT a ARS
-    // Para ARS-type assets: si hay precio, value*c da el valor en ARS actual; si no, costOrig.
-    if(isARS(a.type)) return s + (a.hasPx ? a.value*c : (a.costOrig||a.cost*c));
-    // USD assets en pesos
-    return s + (a.hasPx ? a.value : a.cost) * c;
-  }, 0);
-  // True ROE
-  const truePnLUSD = valueUSDForROE - netCapitalUSD;
-  const truePnLARS = valueARSForROE - netCapitalARS;
-  const trueRoeUSD = netCapitalUSD > 0 ? truePnLUSD / netCapitalUSD * 100 : null;
-  const trueRoeARS = netCapitalARS > 0 ? truePnLARS / netCapitalARS * 100 : null;
+  // === ROE sobre lo INVERTIDO (sin depender de depósitos) ===
+  // Compara el valor actual de los activos del broker contra lo que costaron.
+  // La liquidez queda afuera: es un saldo manual y no entra en el rendimiento.
+  // Para brokers en pesos el costo se toma en pesos históricos (costOrig) en los
+  // activos ARS, y a CCL actual en los USD, para no distorsionar por el tipo de cambio.
+  const _inv = pf.filter(a => !isCash(a.ticker));
+  const invCostUSD = _inv.reduce((s,a) => s + a.cost, 0);
+  const invValUSD  = _inv.reduce((s,a) => s + (a.hasPx ? a.value : a.cost), 0);
+  const invCostARS = _inv.reduce((s,a) => s + (isARS(a.type) ? (a.costOrig || a.cost*c) : a.cost*c), 0);
+  const invValARS  = _inv.reduce((s,a) => s + (a.hasPx ? a.value*c : (isARS(a.type) ? (a.costOrig || a.cost*c) : a.cost*c)), 0);
+  const truePnLUSD = invValUSD - invCostUSD;
+  const truePnLARS = invValARS - invCostARS;
+  const trueRoeUSD = invCostUSD > 0 ? truePnLUSD / invCostUSD * 100 : null;
+  const trueRoeARS = invCostARS > 0 ? truePnLARS / invCostARS * 100 : null;
   // Legacy: ROE/PnL en ARS basado en costOrig (para mostrar como referencia secundaria)
   const costARSNative  = pf.reduce((s,a) => s + (isARS(a.type) ? (a.costOrig||0) : 0), 0);
   const valueARSNative = pf.reduce((s,a) => {
@@ -3976,11 +3967,9 @@ function showBrokerDetail(name){
   },0);
   const brokerIsARS = isARSBroker(name);
   const totValDisplay  = brokerIsARS ? $a(totAllARS) : $u(totAllUSD);
-  // === KPI Capital Aportado: la plata REAL que metiste a este broker ===
-  // Para brokers ARS mostramos en pesos históricos; para USD en USD.
-  const netCapital = brokerIsARS ? netCapitalARS : netCapitalUSD;
+  // === KPIs sobre lo invertido (costo vs valor actual, sin depósitos) ===
+  const netCapital = brokerIsARS ? invCostARS : invCostUSD;
   const netCapitalDisplay = brokerIsARS ? $a(netCapital) : $u(netCapital);
-  // True P&L y True ROE
   const truePnL = brokerIsARS ? truePnLARS : truePnLUSD;
   const trueRoe = brokerIsARS ? trueRoeARS : trueRoeUSD;
   const truePnLDisplay = netCapital > 0
@@ -3989,8 +3978,6 @@ function showBrokerDetail(name){
   const trueRoeDisplay = trueRoe != null
     ? (trueRoe>=0?'+':'') + n2(trueRoe,2) + '%'
     : '—';
-  // Flag para alertar al usuario si falta data de aportes
-  const hasInsufficientCapitalData = pf.length > 0 && netCapital <= 0;
   // ¿El broker es 100% liquidez? (caja fuerte, cuenta bancaria, billetera, etc.)
   // En ese caso no tiene sentido mostrar Costo / P&L / ROE — todo es cash 1:1.
   const onlyCash = pf.length > 0 && pf.every(a => isCash(a.ticker));
@@ -3998,9 +3985,9 @@ function showBrokerDetail(name){
     ? [{l:'Liquidez total',v:totValDisplay,c:'var(--blue)'}]
     : [
         {l:'Valor Total',v:totValDisplay,c:truePnL>=0?'var(--blue)':'var(--txt)'},
-        {l:'Capital Aportado',v:netCapital>0?netCapitalDisplay:'—',c:'var(--txt)'},
-        {l:'P&L Verdadero',v:truePnLDisplay,c:netCapital>0?(truePnL>=0?'var(--green)':'var(--red)'):'var(--muted)'},
-        {l:'ROE Verdadero',v:trueRoeDisplay,c:netCapital>0?(trueRoe>=0?'var(--green)':'var(--red)'):'var(--muted)'},
+        {l:'Invertido (costo)',v:netCapital>0?netCapitalDisplay:'—',c:'var(--txt)'},
+        {l:'P&L',v:truePnLDisplay,c:netCapital>0?(truePnL>=0?'var(--green)':'var(--red)'):'var(--muted)'},
+        {l:'ROE',v:trueRoeDisplay,c:netCapital>0?(trueRoe>=0?'var(--green)':'var(--red)'):'var(--muted)'},
       ];
   kpiDefs.forEach(k=>{
     const d=document.createElement('div');d.className='kpi-card';
@@ -4008,14 +3995,6 @@ function showBrokerDetail(name){
     kpi.appendChild(d);
   });
   kpiEl.appendChild(kpi);
-  // Si el broker tiene activos pero no hay aportes de capital registrados,
-  // mostrar un aviso para que el usuario sepa por qué falta la métrica.
-  if(hasInsufficientCapitalData){
-    const warn = document.createElement('div');
-    warn.style.cssText = 'margin-top:8px;padding:8px 12px;background:rgba(245,159,0,0.1);border-left:3px solid var(--gold);border-radius:4px;font-size:11px;color:var(--muted)';
-    warn.innerHTML = `ℹ️ Para ver el <strong>ROE Verdadero</strong> de este broker, registrá los depósitos de cash como <strong>Compras de USD/USDT/ARS</strong> en este broker (las compras de activos van a descontar automáticamente la liquidez). Las posiciones cargadas antes de empezar a registrar depósitos no van a aparecer en el ROE Verdadero.`;
-    kpiEl.appendChild(warn);
-  }
   // Charts grid
   const grid=document.createElement('div');grid.className='charts-grid';
   // Pie composición
@@ -4124,7 +4103,7 @@ function renderBrokerCash(brokerName){
     const valueARS = isArsT ? a.qty : valueUSD*c;
     const neg = a.qty < -0.001;
     const mainColor = neg ? 'var(--red)' : 'var(--blue)';
-    const hint = neg ? `<div style="font-size:10px;color:var(--red);margin-top:3px">Las compras superan los depósitos registrados en este broker</div>` : '';
+    const hint = neg ? `<div style="font-size:10px;color:var(--red);margin-top:3px">Saldo negativo: apretá 💰 Liquidez → Fijar saldo para corregirlo</div>` : '';
     return `<div style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 16px;flex:1;min-width:130px">
       <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:4px">${a.ticker}</div>
       <div style="font-size:18px;font-weight:800;color:${mainColor};font-family:monospace">${isArsT?$a(a.qty):$u(a.qty)}</div>
@@ -4191,17 +4170,35 @@ function getSnapshotsInRange(){
 // Capital neto aportado hasta una fecha (inclusive).
 // Cuenta: Compras de cash NO auto, NO dividend, NO expense, menos Ventas (incluye expenses)
 // del mismo tipo. Resultado en USD.
+// Base de costo a una fecha: costo (PPC) de lo invertido + liquidez, en USD.
+// Antes era "capital aportado" y dependía de cargar depósitos; ahora sale solo
+// de las órdenes de activos (y del saldo de liquidez que haya a esa fecha).
 function getNetCapitalAt(dateStr){
-  let total = 0;
-  orders.forEach(o => {
-    if(!isCash(o.ticker)) return;
-    if(o.dividend || o.auto) return; // ganancias o internos, no aportes
-    if((o.date||'') > dateStr) return;
-    const usdAmt = (o.qty||0) * (o.price||1);
-    if(o.action === 'Compra') total += usdAmt;
-    else                      total -= usdAmt; // Venta o expense
+  const ords = orders.filter(o => (o.date||'') <= dateStr).sort((a,b) => {
+    const da=a.date||'', db=b.date||'';
+    if(da!==db) return da.localeCompare(db);
+    if(a.action!==b.action) return a.action==='Compra' ? -1 : 1;
+    return (a.id||0)-(b.id||0);
   });
-  return total;
+  const pos = {};
+  let cash = 0;
+  ords.forEach(o => {
+    if(isCash(o.ticker)){
+      const usd = (o.qty||0) * (o.price||1);
+      cash += (o.action==='Compra' ? usd : -usd);
+      return;
+    }
+    const m = pos[o.ticker] || (pos[o.ticker] = {qty:0, cost:0});
+    if(o.action==='Compra'){
+      m.qty += o.qty||0; m.cost += (o.qty||0)*(o.price||0) + (o.comm||0);
+    } else {
+      const r = m.qty>0 ? (o.qty||0)/m.qty : 0;
+      m.cost -= m.cost*r; m.qty -= o.qty||0; m.cost += (o.comm||0);
+    }
+  });
+  let cost = 0;
+  Object.values(pos).forEach(m => { if(m.qty > 0.0001) cost += m.cost; });
+  return cost + cash;
 }
 
 function renderMainCharts(pf, totGlobal, totARS, totUSD, c){
@@ -4221,7 +4218,7 @@ function renderMainCharts(pf, totGlobal, totARS, totUSD, c){
       options:{responsive:true,plugins:{legend:{display:false},tooltip:{callbacks:{label:it=>`$${n2(it.parsed.y,0)}`}}},scales:{x:{ticks:{color:'#6b8cba',maxTicksLimit:8},grid:{color:'#eef2f9'}},y:{ticks:{color:'#6b8cba',callback:v=>`$${(v/1000).toFixed(0)}k`},grid:{color:'#eef2f9'}}}}
     });
   }else{nc.style.display='block';lc.style.display='none';}
-  // === Stacked: capital aportado vs valoración ===
+  // === Stacked: costo invertido (+ liquidez) vs valoración ===
   const sc = el('stackChart'); const nsc = el('noStackChart');
   if(sc && sRange.length >= 2){
     // Para cada snapshot calcular capital aportado y ganancia por valoración
@@ -4251,7 +4248,7 @@ function renderMainCharts(pf, totGlobal, totARS, totUSD, c){
           labels,
           datasets:[
             {
-              label:'💰 Capital aportado',
+              label:'💰 Costo invertido + liquidez',
               data: capData,
               borderColor:'#1565c0',
               backgroundColor:'rgba(21,101,192,0.35)',
@@ -5109,7 +5106,7 @@ function onActionChange(){
     sel.innerHTML='<option value="">— Seleccionar —</option>';
     const list = isGasto ? pf.filter(a=>isCash(a.ticker)) : pf;
     if(isGasto && !list.length){
-      sel.innerHTML+='<option value="" disabled>Sin liquidez registrada — agregá una Compra de USD/ARS/USDT primero</option>';
+      sel.innerHTML+='<option value="" disabled>Sin liquidez — primero fijá un saldo en 💰 Liquidez</option>';
     } else {
       list.forEach(a=>sel.innerHTML+=`<option value="${a.ticker}">${a.ticker} (${fmtQty(a.qty,a.type)} disp.)</option>`);
     }
@@ -5127,10 +5124,8 @@ function onSellChange(){
     calcTotal();
     return;
   }
-  if(a&&prices[a.ticker]>0){
-    const c=ccl();
-    const isPxARS=prices[a.ticker+'_ars']===true;
-    el('oPrice').value=isPxARS?(prices[a.ticker]).toFixed(2):prices[a.ticker].toFixed(2);
+  if(a && getPx(a.ticker,a.type).raw>0){
+    el('oPrice').value=getPx(a.ticker,a.type).raw.toFixed(2);
     calcTotal();
   }
 }
@@ -5263,54 +5258,9 @@ function saveOrder(){
   });
   // Guardar país por ticker para pre-cargar la próxima vez
   if(mktVal==='cedear' && el('oCountry').value) saveTickerCountry(ticker, el('oCountry').value);
-  // Auto-adjust de liquidez: cuando comprás/vendés un activo, ajusta automáticamente
-  // el saldo de cash en el broker para reflejar el movimiento.
-  //
-  // NO aplicar:
-  //  - para Gastos/Retiros (la orden ya es la salida directa de liquidez)
-  //  - cuando el ticker COMPRADO/VENDIDO es la liquidez en sí (USD/USDT/USDC/ARS/etc.)
-  //    porque si no se duplica la operación y deja saldo neto en 0.
-  //  - cuando el mercado elegido es "Liquidez" (registrás cash directamente).
-  if(!isGasto && broker && !isCash(ticker) && mktVal !== 'liquidez'){
-    const totalUSD = qty * priceUSD + (isCompra ? commUSD : -commUSD);
-    const totalARS = totalUSD * (c || 1);
-    const brokerCur = getBrokerCurrency(broker);
-    // Buscar liquidez del tipo del broker
-    const stableTickers = brokerCur === 'ARS'
-      ? ['ARS','PESOS']
-      : ['USD','USDT','USDC'];
-    let liqTicker = null;
-    for(const st of stableTickers){
-      const stOrds = orders.filter(o=>o.ticker===st&&(o.broker||'').toLowerCase()===broker.toLowerCase());
-      const stQty = stOrds.reduce((s,o)=>s+(o.action==='Compra'?o.qty:-o.qty),0);
-      if(stQty > 0){ liqTicker = st; break; }
-    }
-    // Si es una VENTA y no hay liquidez existente, usar el ticker default del broker.
-    // La venta GENERA cash, así que crea la primera entrada de liquidez si no hay.
-    // (Para compras sin liquidez no auto-creamos: el usuario debería registrar el depósito.)
-    if(!liqTicker){
-      liqTicker = stableTickers[0]; // default del broker; puede quedar negativo si falta registrar el depósito
-    }
-    if(liqTicker){
-      const isLiqARS = liqTicker === 'ARS' || liqTicker === 'PESOS';
-      const adjQty   = isLiqARS ? totalARS : totalUSD;
-      const adjPrice = isLiqARS ? (c > 0 ? 1/c : 0) : 1;
-      orders.push({
-        id:Date.now() + Math.floor(Math.random()*1000) + 1,
-        ticker:liqTicker,
-        type:isLiqARS ? 'Acción Argentina' : (liqTicker==='USD' ? 'Acción USA' : 'Cripto'),
-        action:isCompra?'Venta':'Compra',
-        qty:adjQty,price:adjPrice,priceOrig:isLiqARS?1:1,
-        currency:isLiqARS?'ARS':'USD',
-        cclAtOrder:isLiqARS?c:null,
-        comm:0,
-        broker,date:orderDate,
-        notes:`Auto: ${isCompra?'compra':'venta'} de ${ticker}`,
-        auto:true,
-        auto_parent_id: parentOrderId, // referencia para borrarla en cascada
-      });
-    }
-  }
+  // Liquidez desacoplada: comprar/vender un activo YA NO genera contra-asientos
+  // automáticos en USD/ARS. La liquidez es un saldo que el usuario fija a mano
+  // (botón "💰 Liquidez" → "Fijar saldo"); no hace falta cargar depósitos.
   save();closeOverlay('order');resetOrder();render();doRefresh();
   } finally {
     releaseLock();
@@ -5334,8 +5284,7 @@ function quickOrder(ticker,type,action){
     const mktMap={'Acción USA':'usa','ETF':'usa','CEDEAR':'cedear','Acción Argentina':'arg','Cripto':'cripto','Bono/Renta Fija':'bono'};
     el('oMarket').value=mktMap[type]||'usa';
     updatePriceCurrency();
-    const isPxARS=prices[ticker+'_ars']===true;
-    const px=prices[ticker];
+    const px=getPx(ticker, type).raw;
     if(px>0) el('oPrice').value=px.toFixed(2);
   }
   calcTotal();openOverlay('order');
@@ -5561,7 +5510,7 @@ function runConsistencyCheck(){
         issues.push({
           severity: 'warning',
           area: 'Ticker mixto',
-          msg: `${t}: lo tenés activo como CEDEAR/activo en pesos Y como activo en dólares al mismo tiempo. La app usa un solo precio por ticker, así que una de las dos valuaciones va a salir mal.`,
+          msg: `${t}: lo tenés activo como CEDEAR/activo en pesos Y como activo en dólares al mismo tiempo. La cartera agrupa por ticker: suma las cantidades de ambas posiciones (1 CEDEAR no es 1 acción) y las valúa con una sola clase de precio, así que el valor sale mal.`,
           fixHint: 'Registralos con tickers distintos (ej: ' + t + ' para el CEDEAR y ' + t + '.US para la acción USA), o cerrá una de las dos posiciones.'
         });
       }
@@ -5595,12 +5544,11 @@ function runConsistencyCheck(){
       });
     }
     if(q < -0.0001 && isCash(t)){
-      // cash negativo es preocupante pero esperado si no registraste depósitos
       issues.push({
-        severity: 'warning',
+        severity: 'info',
         area: 'Liquidez',
-        msg: `${t}: balance negativo (${q.toFixed(2)}). Faltan depósitos registrados o sobran retiros.`,
-        fixHint: 'Registrá tus depósitos como Compra de USD/ARS vía "💰 Liquidez" o reducí gastos.',
+        msg: `${t}: saldo negativo (${q.toFixed(2)}).`,
+        fixHint: 'Apretá "💰 Liquidez" → "Fijar saldo" en el broker y poné el saldo real.',
       });
     }
   });
@@ -5612,7 +5560,7 @@ function runConsistencyCheck(){
       severity: 'warning',
       area: 'Auto-órdenes',
       msg: `${orphanAutos.length} contra-asiento(s) auto huérfanos (su orden padre fue borrada).`,
-      fixHint: 'Apretá "🔧 Rebalancear liquidez" en los brokers afectados.',
+      fixHint: 'Son restos de la liquidez automática vieja: podés borrarlos desde la pestaña Órdenes (o ignorarlos).',
       details: [...new Set(orphanAutos.map(o => o.broker).filter(Boolean))],
     });
   }
@@ -5641,35 +5589,8 @@ function runConsistencyCheck(){
       fixHint: 'En la pestaña Órdenes apretá "🧹 Duplicados".',
     });
   }
-  // 5) compras de activos sin contra-asiento de liquidez en brokers ARS/USD definidos
-  // (sólo cuenta para órdenes recientes, después del cutoff de tracking)
-  const ordersNeedingAuto = orders.filter(o =>
-    !o.auto && !o.dividend && !o.expense &&
-    o.action === 'Compra' && !isCash(o.ticker) &&
-    o.broker && o.date
-  );
-  let missingContraCount = 0;
-  ordersNeedingAuto.forEach(o => {
-    const hasAuto = orders.some(x => x.auto && String(x.auto_parent_id||'') === String(o.id));
-    if(!hasAuto){
-      // Buscar match por heurística (broker + fecha + ticker mencionado)
-      const hasLegacyMatch = orders.some(x =>
-        x.auto && (x.broker||'').toLowerCase() === (o.broker||'').toLowerCase() &&
-        x.date === o.date && (x.notes||'').includes(o.ticker)
-      );
-      if(!hasLegacyMatch) missingContraCount++;
-    }
-  });
-  if(missingContraCount > 5){ // tolerancia: pocas faltas pueden ser intencionales
-    issues.push({
-      severity: 'info',
-      area: 'Liquidez',
-      msg: `${missingContraCount} compra(s) sin contra-asiento de liquidez detectado.`,
-      fixHint: 'Esto es OK si no registrás depósitos. Si querés precisión, rebalanceá liquidez por broker.',
-    });
-  }
   // 6) Activos sin precio (puede ser temporal o un ticker mal escrito)
-  const noPriceTickers = pfGlobal.filter(a => !isCash(a.ticker) && a.qty > 0 && (!prices[a.ticker] || prices[a.ticker] <= 0));
+  const noPriceTickers = pfGlobal.filter(a => !isCash(a.ticker) && a.qty > 0 && getPx(a.ticker,a.type).raw <= 0);
   if(noPriceTickers.length > 0){
     issues.push({
       severity: 'info',
@@ -5714,100 +5635,6 @@ function showConsistencyReport(){
   }, 100);
 }
 
-// Recalcula las auto-órdenes de liquidez de UN broker desde cero.
-// 1) Borra todas las auto:true del broker.
-// 2) Para cada orden real (compra/venta de activo no-cash, no dividend, no expense),
-//    en orden cronológico, genera el contra-asiento de cash que corresponde.
-// Esto deja la liquidez 100% consistente con las operaciones reales, sin importar
-// qué haya pasado antes (deletes mal hechos, edits, duplicados, etc.).
-function rebuildLiquidityForBroker(brokerName){
-  if(!brokerName){ alert('Broker no válido'); return; }
-  const broker = brokerName;
-  // Contar autos viejos
-  const oldAutoCount = orders.filter(o => o.auto && (o.broker||'').toLowerCase() === broker.toLowerCase()).length;
-  // Confirmación
-  if(!confirm(`🔧 Rebalancear liquidez en "${broker}"\n\nEsta acción:\n• Borra los ${oldAutoCount} contra-asientos automáticos actuales de este broker.\n• Los regenera cronológicamente desde tus compras/ventas reales de activos.\n• NO toca tus depósitos manuales (Compras de USD/ARS/USDT directas) ni tus gastos/dividendos.\n• Útil cuando la liquidez quedó desfasada por borrados o ediciones previas.\n\n¿Continuar?`)) return;
-  // 1) Separar órdenes del broker / no del broker
-  const matchesBroker = o => (o.broker||'').toLowerCase().trim() === broker.toLowerCase().trim();
-  const otherBrokerOrds = orders.filter(o => !matchesBroker(o));
-  const thisBrokerOrds = orders.filter(matchesBroker);
-  // 2) Quedarse con NO autos (esas son las "reales")
-  const realOrds = thisBrokerOrds.filter(o => !o.auto);
-  // 3) Ordenar cronológicamente con Compra antes de Venta el mismo día
-  realOrds.sort((a, b) => {
-    const da = a.date || '', db = b.date || '';
-    if(da !== db) return da.localeCompare(db);
-    if(a.action !== b.action){
-      if(a.action === 'Compra') return -1;
-      if(b.action === 'Compra') return 1;
-    }
-    return (a.id||0) - (b.id||0);
-  });
-  // 4) Para cada orden, generar el contra-asiento si corresponde.
-  //    Mantenemos un balance simulado del cash del broker para decidir el liqTicker.
-  const brokerCur = getBrokerCurrency(broker);
-  const stableTickers = brokerCur === 'ARS' ? ['ARS','PESOS'] : ['USD','USDT','USDC'];
-  const newAutos = [];
-  // Balance simulado por ticker
-  const balances = {};
-  // Empezar con los balances de las órdenes reales (compras de cash manuales)
-  realOrds.forEach(o => {
-    if(isCash(o.ticker)){
-      const cur = o.ticker.toUpperCase();
-      if(!balances[cur]) balances[cur] = 0;
-      balances[cur] += (o.action === 'Compra' ? o.qty : -o.qty);
-    }
-  });
-  // Procesar generando autos para cada operación no-cash, no-dividend, no-expense
-  realOrds.forEach(o => {
-    if(isCash(o.ticker)) return;
-    if(o.dividend || o.expense) return;
-    // Calcular el monto del contra-asiento
-    const isCompra = o.action === 'Compra';
-    const c = o.cclAtOrder || ccl();
-    const totalUSD = (o.qty || 0) * (o.price || 0) + (isCompra ? (o.comm || 0) : -(o.comm || 0));
-    const totalARS = totalUSD * (c || 1);
-    // Elegir ticker de liquidez: el que tenga balance > 0, o el default del broker
-    let liqTicker = null;
-    for(const st of stableTickers){
-      if((balances[st] || 0) > 0){ liqTicker = st; break; }
-    }
-    if(!liqTicker) liqTicker = stableTickers[0]; // default del broker; puede quedar negativo si falta registrar el depósito
-    const isLiqARS = liqTicker === 'ARS' || liqTicker === 'PESOS';
-    const adjQty = isLiqARS ? totalARS : totalUSD;
-    const adjPrice = isLiqARS ? (c > 0 ? 1/c : 0) : 1;
-    // Generar auto-orden
-    const auto = {
-      id: Date.now() + Math.floor(Math.random()*100000),
-      ticker: liqTicker,
-      type: isLiqARS ? 'Acción Argentina' : (liqTicker === 'USD' ? 'Acción USA' : 'Cripto'),
-      action: isCompra ? 'Venta' : 'Compra',
-      qty: adjQty,
-      price: adjPrice,
-      priceOrig: 1,
-      currency: isLiqARS ? 'ARS' : 'USD',
-      cclAtOrder: isLiqARS ? c : null,
-      comm: 0,
-      broker,
-      date: o.date,
-      notes: `Auto: ${isCompra?'compra':'venta'} de ${o.ticker} (regen)`,
-      auto: true,
-      auto_parent_id: o.id,
-    };
-    newAutos.push(auto);
-    // Actualizar balance simulado
-    if(!balances[liqTicker]) balances[liqTicker] = 0;
-    balances[liqTicker] += (auto.action === 'Compra' ? auto.qty : -auto.qty);
-  });
-  // 5) Reconstruir orders array
-  orders = [...otherBrokerOrds, ...realOrds, ...newAutos];
-  save();
-  render();
-  alert(`✓ Liquidez rebalanceada para "${broker}".\n\n${oldAutoCount} contra-asientos viejos borrados.\n${newAutos.length} contra-asientos nuevos generados.\n\nMirá las posiciones de cash en este broker — deberían reflejar la realidad.`);
-}
-
-// Versión "blanda" de detección: agrupa por (ticker, action, qty, date, broker)
-// para encontrar órdenes que son funcionalmente iguales aunque tengan id distinto.
 function findFunctionalDuplicates(){
   const groups = new Map();
   orders.forEach((o, i) => {
@@ -6164,8 +5991,27 @@ document.addEventListener('click', (e) => {
 function openOverlay(name){el('overlay-'+name).classList.add('open');}
 function closeOverlay(name){el('overlay-'+name).classList.remove('open');}
 
-// ── LIQUIDEZ RÁPIDA ──────────────────────────────────────────────────────
-let _liqDir='Compra', _liqBrokerPreset='';
+// ── LIQUIDEZ ─────────────────────────────────────────────────────────────
+// La liquidez es un saldo que el usuario declara por broker y moneda. Nada la
+// mueve sola (salvo dividendos cobrados): "Fijar saldo" calcula la diferencia
+// contra lo que figura hoy y registra un único ajuste, sin cargar depósitos.
+let _liqDir='Fijar', _liqBrokerPreset='';
+const LIQ_TYPE_MAP={USD:'Acción USA',ARS:'Acción Argentina',USDT:'Cripto',USDC:'Cripto'};
+function liqBalance(broker, moneda){
+  const b=(broker||'').toLowerCase().trim();
+  return orders.reduce((sum,o)=>{
+    if((o.broker||'').toLowerCase().trim()!==b) return sum;
+    if((o.ticker||'').toUpperCase()!==moneda) return sum;
+    return sum + (o.action==='Compra'?1:-1)*(o.qty||0);
+  },0);
+}
+function updateLiqHint(){
+  const broker=el('liqBroker').value, moneda=el('liqMoneda').value;
+  const h=el('liqHint');
+  if(!broker){ h.textContent=''; return; }
+  const bal=liqBalance(broker,moneda);
+  h.textContent=`Hoy figura: ${moneda==='ARS'?$a(bal):$u(bal)} ${moneda}`;
+}
 function openLiqModal(){
   const title=el('brokerDetailTitle');
   _liqBrokerPreset=title?title.textContent.replace(/[^\w\s\-áéíóúñÁÉÍÓÚÑ]/g,'').trim():'';
@@ -6177,17 +6023,24 @@ function openLiqModal(){
     if(b===_liqBrokerPreset)o.selected=true;
     sel.appendChild(o);
   });
+  sel.onchange=updateLiqHint; el('liqMoneda').onchange=updateLiqHint;
+  // Moneda por defecto según el broker (ARS para brokers en pesos)
+  if(_liqBrokerPreset) el('liqMoneda').value = isARSBroker(_liqBrokerPreset) ? 'ARS' : 'USD';
   el('liqDate').value=new Date().toISOString().slice(0,10);
   el('liqMonto').value='';
-  setLiqDir('Compra');
+  setLiqDir('Fijar');
   el('overlay-liq').classList.add('open');
 }
 function closeLiqModal(){el('overlay-liq').classList.remove('open');}
 function setLiqDir(dir){
   _liqDir=dir;
+  el('liqBtnSet').className='btn '+(dir==='Fijar'?'btn-blue':'btn-ghost');
   el('liqBtnIn').className ='btn '+(dir==='Compra'?'btn-green':'btn-ghost');
   el('liqBtnOut').className='btn '+(dir==='Venta' ?'btn-gold' :'btn-ghost');
-  ['liqBtnIn','liqBtnOut'].forEach(id=>{el(id).style.flex='1';el(id).style.fontSize='14px';el(id).style.padding='10px';});
+  ['liqBtnSet','liqBtnIn','liqBtnOut'].forEach(id=>{el(id).style.fontSize='13px';el(id).style.padding='10px';});
+  el('liqBtnSet').style.flex='1.4'; el('liqBtnIn').style.flex='1'; el('liqBtnOut').style.flex='1';
+  el('liqMontoLbl').textContent = dir==='Fijar' ? 'Saldo actual' : 'Monto';
+  updateLiqHint();
 }
 function saveLiq(){
   const broker=el('liqBroker').value;
@@ -6195,20 +6048,33 @@ function saveLiq(){
   const monto=parseFloat(el('liqMonto').value);
   const fecha=el('liqDate').value;
   if(!broker){alert('Seleccioná un broker');return;}
-  if(!monto||monto<=0){alert('Ingresá un monto válido');return;}
+  if(isNaN(monto)||monto<0||(_liqDir!=='Fijar'&&monto<=0)){alert('Ingresá un monto válido');return;}
   if(!fecha){alert('Seleccioná una fecha');return;}
-  const typeMap={USD:'Acción USA',ARS:'Acción Argentina',USDT:'Cripto',USDC:'Cripto'};
+  let action=_liqDir, qty=monto, note;
+  if(_liqDir==='Fijar'){
+    const delta = monto - liqBalance(broker,moneda);
+    if(Math.abs(delta) < 0.005){ closeLiqModal(); setStatus('El saldo ya coincide, no hubo cambios',false); return; }
+    action = delta>0 ? 'Compra' : 'Venta';
+    qty = Math.abs(delta);
+    note = `Ajuste de saldo → ${monto.toLocaleString('es-AR')} ${moneda}`;
+  } else {
+    note = `Liquidez ${_liqDir==='Compra'?'ingreso':'egreso'} rápido`;
+  }
+  const isArsT = moneda==='ARS';
+  const c = ccl();
   orders.push({
-    id:Date.now(),ticker:moneda,type:typeMap[moneda]||'Acción USA',
-    action:_liqDir,qty:monto,price:1,
-    priceOrig:monto,currency:moneda==='ARS'?'ARS':'USD',
-    cclAtOrder:moneda==='ARS'?ccl():null,
+    id:Date.now(),ticker:moneda,type:LIQ_TYPE_MAP[moneda]||'Acción USA',
+    action,qty,price:isArsT?(c>0?1/c:0):1,
+    priceOrig:1,currency:isArsT?'ARS':'USD',
+    cclAtOrder:isArsT?c:null,
     comm:0,broker,date:fecha,
-    notes:`Liquidez ${_liqDir==='Compra'?'ingreso':'egreso'} rápido`
+    notes:note
   });
   save();closeLiqModal();render();
-  if(_liqBrokerPreset)renderBrokerDetail(_liqBrokerPreset);
-  setStatus(`${_liqDir==='Compra'?'↓':'↑'} Liquidez ${moneda} ${monto.toLocaleString('es-AR')} registrada`,false);
+  if(_currentBrokerView) showBrokerDetail(_currentBrokerView); // refresca la vista abierta del broker
+  setStatus(_liqDir==='Fijar'
+    ? `🎯 Saldo ${moneda} de ${broker} fijado en ${monto.toLocaleString('es-AR')}`
+    : `${action==='Compra'?'↓':'↑'} Liquidez ${moneda} ${monto.toLocaleString('es-AR')} registrada`,false);
 }
 // ═══════════════════════════════════════════════════════════════════════════
 // INIT
