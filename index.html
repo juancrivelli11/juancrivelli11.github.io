@@ -416,6 +416,12 @@ body.dark #auth-welcome h2{color:#90caf9}
       <input type="number" inputmode="decimal" step="any" min="0" id="fxFciUsd" placeholder="US$ 0" onchange="setFixed('fci','usd',this.value)"></div>
     <div class="sub" id="fixedTotal">Total: —</div>
   </div>
+  <div class="sc" id="liqCard" style="min-width:170px;border-left:3px solid #00a876;cursor:pointer" onclick="openLiqEditor()" title="Click para cargar la liquidez de cada broker">
+    <label>💰 Liquidez <span style="font-weight:400;letter-spacing:0;text-transform:none">(por broker)</span></label>
+    <div class="fixed-row"><span>🇦🇷</span><div class="val" id="liqCardARS" style="color:var(--gold);font-size:13px">$0</div></div>
+    <div class="fixed-row"><span>💵</span><div class="val" id="liqCardUSD" style="color:var(--green);font-size:13px">$0,00</div></div>
+    <div class="sub">Click para editar ▸</div>
+  </div>
   <div class="sc">
     <label>Tipo de cambio</label>
     <div class="fx-box">
@@ -780,6 +786,18 @@ body.dark #auth-welcome h2{color:#90caf9}
   </div>
   <div id="liquidezTotalSummary" style="margin-bottom:14px"></div>
   <div id="liquidezByBroker"></div>
+</div>
+</div>
+<!-- LIQUIDEZ EDITOR (todos los brokers, pesos y dólares) -->
+<div class="overlay" id="overlay-liqedit">
+<div class="modal" style="max-width:640px;max-height:92vh;overflow-y:auto">
+  <div class="modal-hdr">
+    <h2>💰 Liquidez de cada broker</h2>
+    <button class="modal-x" onclick="closeOverlay('liqedit')">×</button>
+  </div>
+  <p style="font-size:12px;color:var(--muted);margin:0 0 10px">Poné cuánto tenés hoy en cada broker, en pesos y en dólares. Se guarda al salir del campo y se suma al Global y a la Liquidez Total.</p>
+  <div id="liqEditSummary" style="margin-bottom:12px"></div>
+  <div id="liqEditList"></div>
 </div>
 </div>
 <!-- ADD TO WATCHLIST OVERLAY -->
@@ -3021,6 +3039,9 @@ function render(){
       liqUSD += (o.qty||0) * sign * (prices[o.ticker] || 1);
     }
   });
+  const _cardA = document.getElementById('liqCardARS'), _cardU = document.getElementById('liqCardUSD');
+  if(_cardA){ _cardA.textContent = liqARS===0 ? '$0' : $a(liqARS); _cardA.style.color = liqARS<0 ? 'var(--red)' : 'var(--gold)'; }
+  if(_cardU){ _cardU.textContent = liqUSD===0 ? '$0' : $u(liqUSD); _cardU.style.color = liqUSD<0 ? 'var(--red)' : 'var(--green)'; }
   const liqBox = document.getElementById('liquidezSummaryBox');
   if(liqBox){
     // Mostrar el panel si hay CUALQUIER actividad de cash (positiva o negativa).
@@ -6057,6 +6078,85 @@ function liqBalance(broker, moneda){
     if((o.ticker||'').toUpperCase()!==moneda) return sum;
     return sum + (o.action==='Compra'?1:-1)*(o.qty||0);
   },0);
+}
+// ── EDITOR DE LIQUIDEZ POR BROKER (pesos y dólares) ─────────────────────────
+// Cada casillero es el saldo REAL que hay en ese broker/moneda. Al editarlo se
+// registra sólo la diferencia como un ajuste de hoy (se reutiliza el ajuste del
+// día para no llenar la lista de órdenes). Como son órdenes de liquidez, suman
+// solas al Global y a la Liquidez Total.
+function liqBalanceCur(broker, moneda){
+  const b=(broker||'').toLowerCase().trim();
+  const names = moneda==='ARS' ? ['ARS','PESOS'] : ['USD'];
+  return orders.reduce((sum,o)=>{
+    if((o.broker||'').toLowerCase().trim()!==b) return sum;
+    if(!names.includes((o.ticker||'').toUpperCase())) return sum;
+    return sum + (o.action==='Compra'?1:-1)*(o.qty||0);
+  },0);
+}
+function liqEditorBrokers(){
+  return brokers.map(b => typeof b==='string' ? b : (b?.name||'')).filter(Boolean);
+}
+function openLiqEditor(){ renderLiqEditor(true); openOverlay('liqedit'); }
+function setBrokerBalance(broker, moneda, raw){
+  const target = (raw===''||raw==null) ? 0 : parseFloat(raw);
+  if(isNaN(target)){ renderLiqEditor(false); return; }
+  const delta = target - liqBalanceCur(broker, moneda);
+  if(Math.abs(delta) < 0.005) return;
+  const today = new Date().toISOString().slice(0,10);
+  const isArsT = moneda==='ARS', c = ccl();
+  const note = `Saldo fijado en ${target.toLocaleString('es-AR')} ${moneda}`;
+  const adj = orders.find(o => o.setBal && o.broker===broker && o.ticker===moneda && o.date===today);
+  if(adj){
+    const signed = (adj.action==='Compra'?1:-1)*adj.qty + delta;
+    if(Math.abs(signed) < 0.005) orders = orders.filter(o => o!==adj);
+    else { adj.action = signed>0?'Compra':'Venta'; adj.qty = Math.abs(signed); adj.notes = note; }
+  } else {
+    orders.push({
+      id: Date.now()+Math.floor(Math.random()*1000), ticker:moneda, type:LIQ_TYPE_MAP[moneda],
+      action: delta>0?'Compra':'Venta', qty:Math.abs(delta),
+      price: isArsT ? (c>0?1/c:0) : 1, priceOrig:1, currency: isArsT?'ARS':'USD',
+      cclAtOrder: isArsT?c:null, comm:0, broker, date:today, notes:note, setBal:true
+    });
+  }
+  save(); render(); renderLiqEditor(false);
+}
+function renderLiqEditor(rebuild){
+  const list = liqEditorBrokers(), c = ccl();
+  let totA=0, totU=0;
+  list.forEach(b => { totA += liqBalanceCur(b,'ARS'); totU += liqBalanceCur(b,'USD'); });
+  el('liqEditSummary').innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap">
+    <div style="flex:1;min-width:140px;background:var(--blueLL);border-radius:8px;padding:10px;text-align:center">
+      <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px">🇦🇷 Total en pesos</div>
+      <div style="font-size:18px;font-weight:800;color:${totA<0?'var(--red)':'var(--gold)'};font-family:monospace">${$a(totA)}</div></div>
+    <div style="flex:1;min-width:140px;background:var(--blueLL);border-radius:8px;padding:10px;text-align:center">
+      <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px">💵 Total en dólares</div>
+      <div style="font-size:18px;font-weight:800;color:${totU<0?'var(--red)':'var(--green)'};font-family:monospace">${$u(totU)}</div></div>
+    <div style="flex:1;min-width:140px;background:var(--blueLL);border-radius:8px;padding:10px;text-align:center">
+      <div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:1px">Suma en USD</div>
+      <div style="font-size:18px;font-weight:800;color:var(--blue);font-family:monospace">${$u(totU + totA/(c||1))}</div></div>
+  </div>`;
+  // Edición en curso: sólo se actualizan resumen y valores, sin reconstruir la lista
+  // (si no, al apretar Tab se perdería el foco del casillero siguiente).
+  if(rebuild===false && document.getElementById('lqA0')){
+    list.forEach((b,i) => {
+      [['lqA',liqBalanceCur(b,'ARS')],['lqU',liqBalanceCur(b,'USD')]].forEach(([pre,v]) => {
+        const e = document.getElementById(pre+i);
+        if(e && document.activeElement!==e){ e.value = Math.abs(v)<0.005 ? '' : Math.round(v*100)/100; e.style.color = v<0 ? 'var(--red)' : ''; }
+      });
+    });
+    return;
+  }
+  const inp = 'width:100%;min-width:0;padding:6px 8px;font-size:13px;font-family:monospace;border:1px solid var(--border);border-radius:6px;background:var(--card);color:var(--txt);box-sizing:border-box';
+  el('liqEditList').innerHTML = `<div style="display:grid;grid-template-columns:minmax(110px,1.3fr) 1fr 1fr;gap:6px 8px;align-items:center">
+    <div></div><div style="font-size:10px;font-weight:700;color:var(--muted)">🇦🇷 PESOS</div><div style="font-size:10px;font-weight:700;color:var(--muted)">💵 DÓLARES</div>` +
+    list.map((b,i) => {
+      const a = liqBalanceCur(b,'ARS'), u = liqBalanceCur(b,'USD');
+      const bj = JSON.stringify(b).replace(/"/g,'&quot;');
+      const fmt = v => Math.abs(v)<0.005 ? '' : (Math.round(v*100)/100);
+      return `<div style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${b}">${b}</div>
+        <input id="lqA${i}" type="number" inputmode="decimal" step="any" placeholder="$ 0" value="${fmt(a)}" style="${inp}${a<0?';color:var(--red)':''}" onchange="setBrokerBalance(${bj},'ARS',this.value)">
+        <input id="lqU${i}" type="number" inputmode="decimal" step="any" placeholder="US$ 0" value="${fmt(u)}" style="${inp}${u<0?';color:var(--red)':''}" onchange="setBrokerBalance(${bj},'USD',this.value)">`;
+    }).join('') + `</div>`;
 }
 function updateLiqHint(){
   const broker=el('liqBroker').value, moneda=el('liqMoneda').value;
